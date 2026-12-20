@@ -67,7 +67,9 @@ local function startFly()
     gyro.Parent = root
 
     humanoid.AutoRotate = false
-    humanoid.PlatformStand = true
+    -- Keep the Humanoid in a controllable state so the mobile joystick
+    -- continues updating Humanoid.MoveDirection.
+    humanoid.PlatformStand = false
     flying = true
 end
 
@@ -167,11 +169,29 @@ connection = RunService.Heartbeat:Connect(function()
     local camera = workspace.CurrentCamera
     if not camera or not velocity or not gyro then return end
 
-    -- The complete camera LookVector controls all three axes.
-    -- Looking upward/downward therefore moves the character upward/downward.
-    local direction = camera.CFrame.LookVector
-    velocity.Velocity = direction * speed
-    gyro.CFrame = CFrame.lookAt(root.Position, root.Position + direction, camera.CFrame.UpVector)
+    -- Joystick input is the only source of movement.
+    -- MoveDirection is world-space and is updated by Roblox's mobile controls.
+    local move = humanoid.MoveDirection
+    local horizontal = Vector3.new(move.X, 0, move.Z)
+
+    if horizontal.Magnitude < 0.05 then
+        velocity.Velocity = Vector3.zero
+    else
+        local cameraLook = camera.CFrame.LookVector
+        local cameraFlat = Vector3.new(cameraLook.X, 0, cameraLook.Z)
+
+        -- Preserve joystick steering while using camera pitch for climbing/diving.
+        local forwardAmount = 0
+        if cameraFlat.Magnitude > 0.001 then
+            forwardAmount = horizontal.Unit:Dot(cameraFlat.Unit)
+        end
+
+        local vertical = forwardAmount * cameraLook.Y * speed
+        velocity.Velocity = horizontal.Unit * speed + Vector3.new(0, vertical, 0)
+
+        local faceDirection = horizontal.Unit
+        gyro.CFrame = CFrame.lookAt(root.Position, root.Position + faceDirection, Vector3.yAxis)
+    end
 end)
 
 player.CharacterAdded:Connect(function()
